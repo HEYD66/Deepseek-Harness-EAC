@@ -6,7 +6,7 @@ const {
 } = require('electron')
 const { spawn } = require('node:child_process')
 const { createConnection } = require('node:net')
-const { existsSync, mkdirSync } = require('node:fs')
+const { createWriteStream, existsSync, mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 
 const PORT = 3080
@@ -77,8 +77,6 @@ function spawnDsh() {
   }
 
   const logs = logDirectory()
-  const stdout = require('node:fs').createWriteStream(join(logs, 'dsh.stdout.log'), { flags: 'a' })
-  const stderr = require('node:fs').createWriteStream(join(logs, 'dsh.stderr.log'), { flags: 'a' })
   const env = {
     ...process.env,
     DSH_HOME: dshHome(),
@@ -89,8 +87,10 @@ function spawnDsh() {
     cwd: app.getPath('home'),
     env,
     windowsHide: true,
-    stdio: ['ignore', stdout, stderr],
+    stdio: ['ignore', 'pipe', 'pipe'],
   })
+  dshProcess.stdout.pipe(createWriteStream(join(logs, 'dsh.stdout.log'), { flags: 'a' }))
+  dshProcess.stderr.pipe(createWriteStream(join(logs, 'dsh.stderr.log'), { flags: 'a' }))
   ownsDshProcess = true
   dshProcess.once('error', (error) => {
     dialog.showErrorBox('DeepSeek Harness 启动失败', error.message)
