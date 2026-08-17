@@ -83,6 +83,7 @@ function startupPage() {
     .progress-panel { padding: 22px 30px; border-top: 1px solid #e3e7eb; background: #f8fafb; }
     .progress-heading { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 10px; font-size: 13px; font-weight: 650; }
     progress { display: block; width: 100%; height: 8px; accent-color: #1868db; }
+    #progress-meta { min-height: 18px; margin-top: 8px; color: #66717d; font-size: 12px; }
     #detail { min-height: 72px; max-height: 170px; overflow: auto; margin: 14px 0 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d9dfe5; border-radius: 6px; background: #fff; color: #3d4853; font: 12px Consolas, monospace; }
     #error { margin: 0 30px 20px; padding: 12px 14px; border-left: 3px solid #c13b2a; background: #fff1ef; color: #8c261a; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     footer { display: flex; justify-content: flex-end; gap: 10px; padding: 18px 30px; border-top: 1px solid #e3e7eb; }
@@ -115,6 +116,7 @@ function startupPage() {
     <section class="progress-panel" id="progress-panel" hidden>
       <div class="progress-heading"><span id="phase">准备安装</span><span id="progress-value">0%</span></div>
       <progress id="progress" max="100" value="0"></progress>
+      <div id="progress-meta"></div>
       <pre id="detail"></pre>
     </section>
     <div id="error" role="alert" hidden></div>
@@ -132,6 +134,7 @@ function startupPage() {
     const progressPanel = document.querySelector('#progress-panel')
     const progress = document.querySelector('#progress')
     const progressValue = document.querySelector('#progress-value')
+    const progressMeta = document.querySelector('#progress-meta')
     const phase = document.querySelector('#phase')
     const detail = document.querySelector('#detail')
     const errorBox = document.querySelector('#error')
@@ -191,12 +194,16 @@ function startupPage() {
 
     const setStatus = status => {
       progressPanel.hidden = false
-      if (status.reset) logLines = []
+      if (status.reset) {
+        logLines = []
+        progressMeta.textContent = ''
+      }
       if (status.phase) phase.textContent = status.phase
       if (Number.isFinite(status.progress)) {
         progress.value = Math.max(0, Math.min(100, status.progress))
         progressValue.textContent = progress.value + '%'
       }
+      if (status.progressMeta !== undefined) progressMeta.textContent = status.progressMeta
       if (status.message) {
         if (status.append) logLines.push(status.message)
         else logLines.push(status.message)

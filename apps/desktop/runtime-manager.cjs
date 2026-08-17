@@ -12,6 +12,7 @@ const {
   writeFileSync,
 } = require('node:fs')
 const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const { delimiter, join, dirname, resolve } = require('node:path')
 
 const PACKAGE_NAME = '@deepseek-ai/dsh'
@@ -114,6 +115,80 @@ function runProcess(command, args, options = {}) {
       resolvePromise({ code: code ?? 1, output: output.join('') })
     })
   })
+}
+
+function formatTransferSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function npmCacheResponseSize(cacheDirectory, url) {
+  const key = `make-fetch-happen:request-cache:${url}`
+  const hash = createHash('sha256').update(key).digest('hex')
+  const indexPath = join(cacheDirectory, '_cacache', 'index-v5', hash.slice(0, 2), hash.slice(2, 4), hash.slice(4))
+  try {
+    const records = readFileSync(indexPath, 'utf8').trim().split(/\r?\n/).reverse()
+    for (const record of records) {
+      const payload = JSON.parse(record.slice(record.indexOf('\t') + 1))
+      if (payload.key === key && Number.isFinite(payload.size)) return payload.size
+    }
+  } catch {
+    // The cache index may be written just after npm emits its completed request line.
+  }
+  return 0
+}
+
+function createNpmProgressTracker({ cacheDirectory, onStatus }) {
+  const dependencyUrls = new Set()
+  const tarballUrls = new Set()
+  let transferredBytes = 0
+  let progress = 25
+  let currentPhase = '解析依赖'
+  let currentProgressMeta = '正在读取官方包信息'
+
+  const emit = (line, nextProgress, phase, progressMeta) => {
+    progress = Math.max(progress, Math.min(90, Math.round(nextProgress)))
+    currentPhase = phase
+    currentProgressMeta = progressMeta
+    onStatus?.({ phase: currentPhase, progress, progressMeta: currentProgressMeta, message: line, append: true })
+  }
+
+  return line => {
+    const request = line.match(/^npm http (?:(?:fetch GET 200)|cache) (https:\/\/\S+)/)
+    if (request) {
+      const url = request[1]
+      if (/\/-\/[^/]+\.tgz(?:\?|$)/.test(url)) {
+        if (!tarballUrls.has(url)) {
+          tarballUrls.add(url)
+          transferredBytes += npmCacheResponseSize(cacheDirectory, url)
+        }
+        const expectedPackages = Math.max(dependencyUrls.size, tarballUrls.size)
+        const ratio = expectedPackages > 0 ? tarballUrls.size / expectedPackages : 0
+        emit(
+          line,
+          40 + ratio * 45,
+          '下载安装',
+          `已处理 ${tarballUrls.size}/${expectedPackages} 个包 · ${formatTransferSize(transferredBytes)}`,
+        )
+        return
+      }
+      dependencyUrls.add(url)
+      const discoveryProgress = 25 + 15 * (1 - Math.exp(-dependencyUrls.size / 150))
+      emit(line, discoveryProgress, '解析依赖', `已发现 ${dependencyUrls.size} 个依赖包`)
+      return
+    }
+
+    if (/^npm info run /.test(line)) {
+      emit(line, 86, '安装组件', `已处理 ${tarballUrls.size} 个包 · ${formatTransferSize(transferredBytes)}`)
+      return
+    }
+    const added = line.match(/^added (\d+) packages?\b/)
+    if (added) {
+      emit(line, 90, '写入文件', `已安装 ${added[1]} 个包 · ${formatTransferSize(transferredBytes)}`)
+      return
+    }
+    emit(line, progress, currentPhase, currentProgressMeta)
+  }
 }
 
 class DshRuntimeManager {
@@ -403,7 +478,7 @@ class DshRuntimeManager {
     this.ensureDirectories()
     const invocation = this.npmInvocation()
     const logPath = this.getLogPath('dsh-install.log')
-    onStatus?.({ phase: '查询版本', progress: 20, message: '正在查询 dsh 最新版本…' })
+    onStatus?.({ phase: '查询版本', progress: 15, message: '正在查询 dsh 最新版本…' })
     const result = await runProcess(
       invocation.command,
       [...invocation.prefix, 'view', PACKAGE_NAME, 'dist-tags.latest', '--json', '--cache', this.cacheDirectory],
@@ -412,7 +487,7 @@ class DshRuntimeManager {
         env: this.npmEnvironment(),
         logFile: logPath,
         onChild: child => { this.activeChild = child },
-        onLine: line => onStatus?.({ phase: '查询版本', progress: 20, message: line, append: true }),
+        onLine: line => onStatus?.({ phase: '查询版本', progress: 15, message: line, append: true }),
       },
     )
     if (result.code !== 0) throw new Error(`查询 dsh 版本失败，退出码 ${result.code}`)
@@ -425,7 +500,8 @@ class DshRuntimeManager {
     rmSync(stagingDirectory, { recursive: true, force: true })
     const invocation = this.npmInvocation()
     const logPath = this.getLogPath('dsh-install.log')
-    onStatus?.({ phase: '下载安装', progress: 45, message: `正在安装 dsh ${version}…` })
+    onStatus?.({ phase: '解析依赖', progress: 25, progressMeta: '正在读取官方包信息', message: `正在安装 dsh ${version}…` })
+    const trackProgress = createNpmProgressTracker({ cacheDirectory: this.cacheDirectory, onStatus })
     const result = await runProcess(
       invocation.command,
       [
@@ -443,14 +519,14 @@ class DshRuntimeManager {
         env: this.npmEnvironment(),
         logFile: logPath,
         onChild: child => { this.activeChild = child },
-        onLine: line => onStatus?.({ phase: '下载安装', progress: 45, message: line, append: true }),
+        onLine: trackProgress,
       },
     )
     if (result.code !== 0) {
       rmSync(stagingDirectory, { recursive: true, force: true })
       throw new Error(`安装 dsh ${version} 失败，退出码 ${result.code}`)
     }
-    onStatus?.({ phase: '验证安装', progress: 90, message: `正在验证 dsh ${version}…` })
+    onStatus?.({ phase: '验证安装', progress: 95, message: `正在验证 dsh ${version}…` })
     const installedEntry = join(stagingDirectory, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
     if (!existsSync(installedEntry)) {
       rmSync(stagingDirectory, { recursive: true, force: true })
@@ -547,6 +623,7 @@ class DshRuntimeManager {
 }
 
 module.exports = {
+  createNpmProgressTracker,
   DshRuntimeManager,
   PACKAGE_NAME,
   quoteForLog,
