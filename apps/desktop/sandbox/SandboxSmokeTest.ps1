@@ -33,7 +33,7 @@ function Save-Result {
   $payload = [pscustomobject]@{
     status = $Status
     error = $ErrorMessage
-    events = @($events)
+    events = @($events.ToArray())
   }
   New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
   $payload | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $resultPath -Encoding UTF8
@@ -83,9 +83,8 @@ try {
     Start-Sleep -Seconds 1
   }
   if (-not (Test-Path -LiteralPath $appExe)) { throw 'App executable is missing after install' }
-  if (-not (Test-Path -LiteralPath $dataRoot)) { throw 'Data directory is missing after install' }
   if (-not (Test-Path -LiteralPath $internalNode)) { throw 'Bundled Node.js is missing' }
-  Add-Event 'app-data-isolation' ([pscustomobject]@{ app = $appRoot; data = $dataRoot })
+  Add-Event 'app-payload-installed' $appRoot
 
   $hadDshHomeOverride = Test-Path Env:DSH_HOME
   $oldDshHome = $env:DSH_HOME
@@ -118,6 +117,8 @@ try {
   }
   if ($null -eq $web) { throw 'dsh Web UI was not detected within 15 minutes' }
   Add-Event 'web-ui' $web
+  if (-not (Test-Path -LiteralPath $dataRoot)) { throw 'Data directory is missing after first startup' }
+  Add-Event 'app-data-isolation' ([pscustomobject]@{ app = $appRoot; data = $dataRoot })
 
   $statePath = Join-Path $dataRoot 'launcher-state.json'
   if (-not (Test-Path -LiteralPath $statePath)) { throw 'launcher-state.json was not created' }

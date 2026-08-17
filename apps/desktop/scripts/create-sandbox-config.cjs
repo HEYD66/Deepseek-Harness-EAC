@@ -42,7 +42,7 @@ const config = `<?xml version="1.0" encoding="utf-8"?>
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\\SandboxScript\\SandboxSmokeTest.ps1</Command>
+    <Command>cmd.exe /c C:\\SandboxScript\\SandboxSmokeTest.cmd</Command>
   </LogonCommand>
 </Configuration>
 `
