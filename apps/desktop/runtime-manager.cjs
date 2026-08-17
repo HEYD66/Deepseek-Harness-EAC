@@ -49,7 +49,10 @@ function compareVersions(left, right) {
 
 function quoteForLog(value) {
   return String(value)
-    .replace(/(api[_-]?key|token|password|secret)[=:\s]+[^\s]+/gi, '$1=<redacted>')
+    .replace(/((?:authorization|proxy-authorization))(?:["']?\s*[:=]\s*["']?)([^"'\r\n,}\]]+)/gi, '$1=<redacted>')
+    .replace(/((?:api[_-]?key|token|password|secret))(?:["']?\s*[:=]\s*["']?)([^"'\s,}\]]+)/gi, '$1=<redacted>')
+    .replace(/((?:set-)?cookie)\s*[:=]\s*[^\r\n]+/gi, '$1=<redacted>')
+    .replace(/((?:_gh_sess|_octo|connect\.sid|session(?:id)?|sid))=([^;\s,"']+)/gi, '$1=<redacted>')
     .replace(/Bearer\s+[^\s]+/gi, 'Bearer <redacted>')
 }
 

@@ -31,6 +31,19 @@ pnpm --filter @deepseek-ai/dsh-desktop run dist
 
 默认 dsh 配置、凭据、会话和工作区仍保存在用户自己的 `%USERPROFILE%\\.dsh` 中；安装器不会删除它。需要完全隔离测试时，显式设置 `DSH_HOME` 到测试目录。
 
+旧版 `0.1.x` 使用根目录直装布局，新版 `0.2.x` 使用 `App`/`Data` 隔离布局。正式发布前必须用旧版安装器覆盖升级回归；如果要与系统 dsh 同时运行，请注意两者默认共享 `%USERPROFILE%\\.dsh`，完全隔离时应为本实例设置独立的 `DSH_HOME`。
+
 当前测试版未配置 Windows 代码签名；正式发布前需要配置签名证书，否则 Windows SmartScreen 可能提示未知发布者。GUI 自动更新的 GitHub Release 仓库需要与 `package.json` 中的 `publish` 配置一致。
 
 发布工作流使用 `desktop-v<package.json version>` 标签。向目标 Release 仓库发布前，需要在源仓库配置具备目标仓库写权限的 `DESKTOP_RELEASE_TOKEN`；未配置该凭据时只保留构建产物，不会执行远程发布。
+
+## Windows Sandbox 验收
+
+在宿主机执行：
+
+```powershell
+pnpm --filter @deepseek-ai/dsh-desktop run sandbox:config
+Start-Process "apps/desktop/.cache/DeepSeek-Harness-Sandbox.wsb"
+```
+
+配置会将安装包和验收脚本分别以只读方式映射到 Sandbox，并将验收结果写回 `apps/desktop/.cache/sandbox-output/sandbox-result.json`。Sandbox 功能启用和启动可能需要管理员权限；脚本会自动验证无预装 Node/npm、安装位置含空格、内置 Node、首次 dsh Web UI、状态文件以及卸载后保留 `Data`。

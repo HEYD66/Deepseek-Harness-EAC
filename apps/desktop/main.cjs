@@ -112,8 +112,10 @@ function portIsOpen(port) {
 }
 
 async function choosePort() {
+  const occupiedPorts = []
   for (let port = FIRST_PORT; port <= LAST_PORT; port += 1) {
-    if (!await portIsOpen(port)) return port
+    if (!await portIsOpen(port)) return { port, occupiedPorts }
+    occupiedPorts.push(port)
   }
   throw new Error(`端口 ${FIRST_PORT}-${LAST_PORT} 均已被占用，请关闭其他本地服务后重试。`)
 }
@@ -196,6 +198,9 @@ function spawnDsh(state, port) {
 async function startDsh() {
   startupCancelled = false
   sendStartupStatus({ phase: '检查环境', message: '正在检查内置 Node.js 和 dsh…' })
+  if (!process.env.DSH_HOME && existsSync(join(app.getPath('home'), '.dsh'))) {
+    sendStartupStatus({ phase: '配置提示', message: '当前使用默认 .dsh 配置目录；系统 dsh 与本 GUI 可能共享配置和会话。需要完全隔离时请设置独立 DSH_HOME。' })
+  }
   const stateBeforeActivation = runtimeManager.readState()
   const state = runtimeManager.activatePending()
   const activatedPending = Boolean(
@@ -206,7 +211,11 @@ async function startDsh() {
   try {
     const installedState = await runtimeManager.ensureInstalled({ onStatus: sendStartupStatus })
     sendStartupStatus({ phase: '启动 Web UI', message: `正在启动 dsh ${installedState.activeVersion}…` })
-    dshPort = await choosePort()
+    const portSelection = await choosePort()
+    dshPort = portSelection.port
+    if (portSelection.occupiedPorts.length > 0) {
+      sendStartupStatus({ phase: '端口调整', message: `端口 ${portSelection.occupiedPorts.join('、')} 已被占用，dsh 将使用 ${dshPort}。` })
+    }
     spawnDsh(installedState, dshPort)
     await waitForWebPage(dshPort)
     runtimeManager.pruneUnusedVersions(installedState)
