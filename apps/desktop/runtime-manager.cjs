@@ -180,12 +180,24 @@ class DshRuntimeManager {
       descriptor = openSync(this.installLockPath, 'wx')
       writeFileSync(descriptor, `${process.pid}\n`, 'utf8')
     } catch (error) {
+      if (descriptor !== undefined) {
+        try {
+          closeSync(descriptor)
+        } catch {
+          // Ignore cleanup errors while reporting the original lock failure.
+        }
+        rmSync(this.installLockPath, { force: true })
+      }
       throw new Error(`dsh 正在安装或更新，请稍后重试：${error.message}`)
     }
     try {
       return await action()
     } finally {
-      closeSync(descriptor)
+      try {
+        closeSync(descriptor)
+      } catch {
+        // The lock is still removed below even if the descriptor was closed by the OS.
+      }
       rmSync(this.installLockPath, { force: true })
     }
   }

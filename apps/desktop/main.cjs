@@ -242,8 +242,38 @@ function createWindow() {
       sandbox: true,
     },
   })
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedDshUrl(url)) return { action: 'allow' }
+    void openExternalUrl(url)
+    return { action: 'deny' }
+  })
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith('data:') || isAllowedDshUrl(url)) return
+    event.preventDefault()
+    void openExternalUrl(url)
+  })
   mainWindow.once('ready-to-show', () => mainWindow.show())
   mainWindow.on('closed', () => { mainWindow = undefined })
+}
+
+function isAllowedDshUrl(value) {
+  try {
+    const parsed = new URL(value)
+    const localHost = parsed.hostname === HOST || parsed.hostname === 'localhost'
+    const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80))
+    return parsed.protocol === 'http:' && localHost && port >= FIRST_PORT && port <= LAST_PORT
+  } catch {
+    return false
+  }
+}
+
+async function openExternalUrl(value) {
+  if (!/^(https?:|mailto:)/i.test(value)) return
+  try {
+    await shell.openExternal(value)
+  } catch (error) {
+    writeLauncherLog(error)
+  }
 }
 
 function restartApplication() {
@@ -355,7 +385,12 @@ function configureGuiUpdater() {
       message: `发现桌面端新版本 ${info.version}`,
       detail: '下载完成后可重启安装，当前 dsh 会继续运行。',
     })
-    if (choice.response === 0) autoUpdater.downloadUpdate()
+    if (choice.response === 0) {
+      void autoUpdater.downloadUpdate().catch(error => {
+        writeLauncherLog(error)
+        void dialog.showErrorBox('下载桌面端更新失败', error.stack || error.message)
+      })
+    }
   })
   autoUpdater.on('update-downloaded', async info => {
     if (!mainWindow || mainWindow.isDestroyed()) return
@@ -382,7 +417,7 @@ function configureMenu() {
         { label: '检查 dsh 更新', click: () => void checkDshUpdate() },
         { label: '回退上一版本 dsh', click: () => void rollbackDsh() },
         { label: '重启 dsh', click: () => void restartDsh() },
-        { label: '检查桌面端更新', click: () => void autoUpdater.checkForUpdates().catch(error => dialog.showErrorBox('检查桌面端更新失败', error.message)) },
+        { label: '检查桌面端更新', click: () => void autoUpdater.checkForUpdates().catch(error => { writeLauncherLog(error); void dialog.showErrorBox('检查桌面端更新失败', error.message) }) },
         { type: 'separator' },
         { label: '打开日志目录', click: () => void shell.openPath(runtimeManager.logDirectory) },
         { role: 'quit' },
@@ -430,8 +465,9 @@ ipcMain.handle('startup-retry', async () => {
   } catch (error) {
     writeLauncherLog(error)
     sendStartupStatus({ error: error.stack || error.message })
-    startupInProgress = undefined
     return false
+  } finally {
+    startupInProgress = undefined
   }
 })
 ipcMain.handle('startup-cancel', () => {

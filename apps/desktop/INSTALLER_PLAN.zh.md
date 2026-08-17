@@ -108,7 +108,7 @@ D:\DeepSeek Harness\
 - 发布目标为公开仓库 `HEYD66/deepseek-harness-desktop` 的 GitHub Releases。
 - GUI 启动成功后检查更新；发现新版先提示，用户确认后下载。
 - 下载完成后提示重启安装，不强制中断当前 dsh 任务。
-- GitHub Actions 在 `v*` 标签上构建并发布安装器、`latest.yml`、blockmap 和 SHA-256 文件。
+- GitHub Actions 在 `desktop-v*` 标签上构建并发布安装器、`latest.yml`、blockmap 和 SHA-256 文件。
 - 第一阶段允许无代码签名测试并如实说明 SmartScreen 提示；正式公开发布前接入 Windows 代码签名。
 - GUI 更新只替换根目录下的 `App`，不得写入或删除同级 `Data`。
 
