@@ -1,0 +1,94 @@
+name: Release (DeepSeek Harness Desktop)
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing desktop-v* tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DESKTOP_RELEASE_REPOSITORY: HEYD66/deepseek-harness-desktop
+  DESKTOP_RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.7.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Verify desktop release version
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -LiteralPath 'apps/desktop/package.json' -Raw | ConvertFrom-Json
+          $expected = "desktop-v$($manifest.version)"
+          if ($env:DESKTOP_RELEASE_TAG -ne $expected) {
+            throw "Release tag '$env:DESKTOP_RELEASE_TAG' does not match desktop version '$($manifest.version)'. Expected '$expected'."
+          }
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build installer
+        run: pnpm --filter @deepseek-ai/dsh-desktop run dist
+
+      - name: Generate installer SHA-256
+        shell: pwsh
+        run: |
+          $release = Resolve-Path 'apps/desktop/release'
+          Get-ChildItem -LiteralPath $release -Filter '*.exe' -File | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)" | Set-Content -LiteralPath (Join-Path $release "$($_.Name).sha256") -Encoding ascii
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deepseek-harness-desktop-${{ env.DESKTOP_RELEASE_TAG }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest.yml
+            apps/desktop/release/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deepseek-harness-desktop-${{ env.DESKTOP_RELEASE_TAG }}
+          path: release
+
+      - name: Publish to desktop release repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+            throw 'DESKTOP_RELEASE_TOKEN is not configured. Build artifact was produced, but publishing is intentionally stopped.'
+          }
+          $assets = Get-ChildItem -LiteralPath release -File | ForEach-Object { $_.FullName }
+          gh release create $env:DESKTOP_RELEASE_TAG --repo $env:DESKTOP_RELEASE_REPOSITORY --title "DeepSeek Harness Desktop $env:DESKTOP_RELEASE_TAG" --generate-notes $assets

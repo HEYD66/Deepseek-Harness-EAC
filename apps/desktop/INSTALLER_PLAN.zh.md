@@ -25,6 +25,7 @@ D:\DeepSeek Harness\
     ├── dsh\versions\
     ├── npm-cache\
     ├── logs\
+    ├── backups\
     └── launcher-state.json
 ```
 
@@ -90,6 +91,16 @@ D:\DeepSeek Harness\
 - 保持 `contextIsolation: true`、`nodeIntegration: false` 和渲染进程沙盒。
 - 限制窗口导航、外部链接和权限请求，禁止 Web UI 任意调用本地启动器能力。
 - 状态文件使用临时文件加原子替换写入，损坏时从实际版本目录恢复，不删除用户数据。
+
+## 开发阶段必须额外注意
+
+- 首次启动依赖网络；实现必须继承 npm 的代理、证书和 registry 配置，不能把失败误报为已安装。断网、代理错误、磁盘不足和权限不足都要保留原始日志，并允许重试。
+- 取消初始化时必须终止内置 npm 及其子进程树，不能只关闭 Electron 窗口后留下后台安装进程。
+- `Data\dsh\versions` 中只保留当前版本和上一版本用于回滚；状态更新前保留少量 `backups\launcher-state-*.json`，防止状态文件损坏后无法恢复。
+- dsh 可执行文件和 npm 缓存与系统 Node/dsh 分离，但当前方案默认仍使用 `%USERPROFILE%\.dsh` 保存配置和会话；若后续要求多实例完全隔离，应将 `DSH_HOME` 改为每个安装根目录的独立路径并提供迁移提示。
+- 安装根目录可能包含空格、非系统盘或受保护目录。普通可写目录不应提权；写入失败要明确提示路径权限，而不是静默切换到系统目录。覆盖安装和 GUI 更新必须先确认旧 dsh 进程已退出或由启动器接管。
+- 未签名构建只用于本机/Sandbox 测试。正式自动更新必须配置 Windows 代码签名，并确认 Release 仓库、`publish` 配置、`latest.yml`、blockmap 和安装器来自同一版本。
+- 现有系统 dsh 不会被卸载、覆盖、加入 PATH 或复用其 Node；但如果两者共享 `%USERPROFILE%\.dsh`，配置和会话可能相互可见，文档和界面必须明确这一点。
 
 ## GUI 自动更新与发布
 

@@ -1,14 +1,18 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Self-contained Windows desktop launcher for DeepSeek Harness",
+  "author": "DeepSeek Harness",
+  "description": "Windows desktop installer and updater for DeepSeek Harness",
   "main": "main.cjs",
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
   "scripts": {
     "start": "electron .",
-    "stage-runtime": "node scripts/stage-runtime.cjs",
-    "pack:dir": "node scripts/stage-runtime.cjs && electron-builder --dir",
-    "dist": "node scripts/stage-runtime.cjs && electron-builder --win nsis"
+    "stage-runtime": "node scripts/stage-node-runtime.cjs",
+    "pack:dir": "node scripts/stage-node-runtime.cjs && electron-builder --dir",
+    "dist": "node scripts/stage-node-runtime.cjs && electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "^38.0.0",
@@ -22,9 +26,19 @@
       "output": "release",
       "buildResources": "build"
     },
+    "nsis": {
+      "include": "build/installer.nsh",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DeepSeek Harness",
+      "runAfterFinish": true
+    },
     "files": [
       "main.cjs",
       "preload.cjs",
+      "runtime-manager.cjs",
       "package.json"
     ],
     "extraResources": [
@@ -43,13 +57,13 @@
       ],
       "artifactName": "DeepSeek-Harness-Setup-${version}.${ext}"
     },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "DeepSeek Harness",
-      "runAfterFinish": true
-    }
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "HEYD66",
+        "repo": "deepseek-harness-desktop",
+        "private": false
+      }
+    ]
   }
 }
