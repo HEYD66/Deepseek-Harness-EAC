@@ -98,7 +98,10 @@ try {
 
   $hadDshHomeOverride = Test-Path Env:DSH_HOME
   $oldDshHome = $env:DSH_HOME
+  $hadAutoInstallOverride = Test-Path Env:DSH_DESKTOP_TEST_AUTO_INSTALL
+  $oldAutoInstall = $env:DSH_DESKTOP_TEST_AUTO_INSTALL
   Remove-Item Env:DSH_HOME -ErrorAction SilentlyContinue
+  $env:DSH_DESKTOP_TEST_AUTO_INSTALL = '1'
   try {
     $appProcess = Start-Process -FilePath $appExe -WorkingDirectory $appRoot -PassThru
   } finally {
@@ -107,8 +110,21 @@ try {
     } else {
       Remove-Item Env:DSH_HOME -ErrorAction SilentlyContinue
     }
+    if ($hadAutoInstallOverride) {
+      $env:DSH_DESKTOP_TEST_AUTO_INSTALL = $oldAutoInstall
+    } else {
+      Remove-Item Env:DSH_DESKTOP_TEST_AUTO_INSTALL -ErrorAction SilentlyContinue
+    }
   }
   Add-Event 'app-pid' $appProcess.Id
+
+  Start-Sleep -Seconds 3
+  $prematureInstallLog = Join-Path $dataRoot 'logs\dsh-install.log'
+  $prematureInstallLock = Join-Path $dataRoot 'dsh-install.lock'
+  if ((Test-Path -LiteralPath $prematureInstallLog) -or (Test-Path -LiteralPath $prematureInstallLock)) {
+    throw 'dsh installation started before the explicit install action'
+  }
+  Add-Event 'first-start-awaits-install-action' $true
 
   $web = $null
   for ($attempt = 0; $attempt -lt 900 -and $null -eq $web; $attempt++) {

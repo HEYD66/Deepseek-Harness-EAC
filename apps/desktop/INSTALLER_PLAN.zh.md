@@ -49,14 +49,15 @@ D:\DeepSeek Harness\
 
 ## dsh 首次安装与启动
 
-1. GUI 启动后先显示本地初始化页面，不显示空白窗口。
-2. 使用内置 npm 查询 `@deepseek-ai/dsh` 的 `dist-tags.latest`。
-3. 将解析出的精确版本安装到 `Data\dsh\versions\<version>.staging`。
-4. npm 使用 `--omit=dev --no-audit --no-fund`，缓存固定到 `Data\npm-cache`。
-5. 验证安装包版本、`lib/bin.js` 和生产依赖后，原子重命名为正式版本目录。
-6. 原子更新 `launcher-state.json`，再使用内置 Node 启动 dsh Web UI。
-7. 默认尝试端口 3080；被占用时选择 3081～3099 的空闲端口，不得复用身份未知的现有服务。
-8. 同时验证子进程存活、HTTP 页面响应和 BrowserWindow 实际加载完成，才标记启动成功。
+1. GUI 启动后先显示本地环境检测页面，不显示空白窗口，也不得自动下载 dsh。
+2. 页面列出内置 Node.js、内置 npm 和 dsh 的检测结果；每项保留操作位置，缺少 dsh 时允许单项安装，顶部提供“一键安装”。
+3. 环境全部通过时直接启动；仅当用户点击安装按钮后，才使用内置 npm 查询 `@deepseek-ai/dsh` 的 `dist-tags.latest`。
+4. 将解析出的精确版本安装到 `Data\dsh\versions\<version>.staging`，并显示查询、下载安装、验证和完成等阶段进度及实时日志。
+5. npm 使用 `--omit=dev --no-audit --no-fund`，缓存固定到 `Data\npm-cache`。
+6. 验证安装包版本、`lib/bin.js` 和生产依赖后，原子重命名为正式版本目录。
+7. 原子更新 `launcher-state.json`，再使用内置 Node 启动 dsh Web UI。
+8. 默认尝试端口 3080；被占用时选择 3081～3099 的空闲端口，不得复用身份未知的现有服务。
+9. 同时验证子进程存活、HTTP 页面响应和 BrowserWindow 实际加载完成，才标记启动成功。
 
 首次安装断网、超时或失败时，初始化页面必须提供“重试、取消、打开日志”，并保留 npm 输出；不得生成已安装或启动成功状态。安装进度采用阶段提示和不确定进度条，因为 npm 依赖解析和下载耗时无法可靠计算。
 
@@ -113,7 +114,7 @@ D:\DeepSeek Harness\
 
 ## GUI 自动更新与发布
 
-- 接入 `electron-updater`，GUI 版本从 `0.1.0` 升到 `0.2.0`。
+- 接入 `electron-updater`，GUI 版本从 `0.2.0` 升到 `0.3.0`，新增首次启动环境检测和用户确认安装。
 - 发布目标为公开仓库 `HEYD66/deepseek-harness-desktop` 的 GitHub Releases。
 - GUI 启动成功后检查更新；发现新版先提示，用户确认后下载。
 - 下载完成后提示重启安装，不强制中断当前 dsh 任务。
@@ -154,13 +155,13 @@ D:\DeepSeek Harness\
 4. 实现 dsh 首装、版本状态、更新、失败恢复和回滚。
 5. 增加初始化页面、菜单和安全 IPC。
 6. 接入 GUI 自动更新和 GitHub Release 工作流。
-7. 构建 `DeepSeek-Harness-Setup-0.2.0.exe`，完成主机与 Sandbox 全流程验证。
+7. 构建 `DeepSeek-Harness-Setup-0.3.0.exe`，完成主机与 Sandbox 全流程验证。
 8. 分阶段提交实现、测试和文档，记录每个可回滚 Git 哈希。
 
 ## 最终产物
 
 ```text
-D:\AProgram\deepseek\deepseek-harness\apps\desktop\release\DeepSeek-Harness-Setup-0.2.0.exe
+D:\AProgram\deepseek\deepseek-harness\apps\desktop\release\DeepSeek-Harness-Setup-0.3.0.exe
 ```
 
 现有自包含安装包继续保留为回退产物；所有回滚均不得删除 `Data` 或 `%USERPROFILE%\.dsh`。

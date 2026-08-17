@@ -35,6 +35,18 @@ function sendStartupStatus(status) {
   }
 }
 
+function sendEnvironmentStatus(environment) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('environment-status', environment)
+  }
+}
+
+async function inspectEnvironment() {
+  const environment = await runtimeManager.inspectEnvironment()
+  sendEnvironmentStatus(environment)
+  return environment
+}
+
 function writeLauncherLog(value) {
   try {
     const message = quoteForLog(value instanceof Error ? value.stack || value.message : value)
@@ -52,45 +64,180 @@ function startupPage() {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DeepSeek Harness</title>
   <style>
-    :root { color-scheme: dark; font-family: "Segoe UI", sans-serif; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #111827; color: #f9fafb; }
-    main { width: min(620px, calc(100vw - 64px)); padding: 36px; border: 1px solid #374151; border-radius: 16px; background: #1f2937; box-shadow: 0 20px 60px #0006; }
-    h1 { margin: 0 0 12px; font-size: 24px; }
-    #phase { color: #93c5fd; font-size: 16px; }
-    #detail { min-height: 100px; max-height: 190px; overflow: auto; margin: 20px 0; padding: 14px; white-space: pre-wrap; background: #111827; border-radius: 8px; color: #d1d5db; font: 12px Consolas, monospace; }
-    .bar { height: 6px; border-radius: 999px; background: #374151; overflow: hidden; }
-    .bar::after { content: ""; display: block; width: 38%; height: 100%; background: #60a5fa; animation: move 1.2s infinite ease-in-out; }
-    @keyframes move { 0% { transform: translateX(-110%); } 100% { transform: translateX(290%); } }
-    .actions { display: flex; gap: 10px; justify-content: flex-end; }
-    button { padding: 9px 16px; border: 0; border-radius: 8px; color: #fff; background: #2563eb; cursor: pointer; }
-    button.secondary { background: #4b5563; }
+    :root { color-scheme: light; font-family: "Segoe UI", sans-serif; color: #17202a; background: #eef1f4; }
+    * { box-sizing: border-box; letter-spacing: 0; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #eef1f4; color: #17202a; }
+    main { width: min(760px, calc(100vw - 48px)); border: 1px solid #cfd6dd; border-radius: 8px; background: #fff; box-shadow: 0 18px 48px #17202a1f; overflow: hidden; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 28px 30px 24px; border-bottom: 1px solid #e3e7eb; }
+    h1 { margin: 0 0 6px; font-size: 24px; font-weight: 650; }
+    #summary { margin: 0; color: #5d6874; font-size: 14px; }
+    .requirements { padding: 0 30px; }
+    .requirement { min-height: 78px; display: grid; grid-template-columns: minmax(0, 1fr) 130px 112px; align-items: center; gap: 18px; border-bottom: 1px solid #e8ebee; }
+    .requirement:last-child { border-bottom: 0; }
+    .requirement-name { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
+    .requirement-detail { margin: 0; color: #66717d; font-size: 13px; }
+    .status { font-size: 13px; font-weight: 600; }
+    .status.ready { color: #147a4b; }
+    .status.missing { color: #ad5b00; }
+    .placeholder { padding: 32px 0; color: #66717d; }
+    .progress-panel { padding: 22px 30px; border-top: 1px solid #e3e7eb; background: #f8fafb; }
+    .progress-heading { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 10px; font-size: 13px; font-weight: 650; }
+    progress { display: block; width: 100%; height: 8px; accent-color: #1868db; }
+    #detail { min-height: 72px; max-height: 170px; overflow: auto; margin: 14px 0 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d9dfe5; border-radius: 6px; background: #fff; color: #3d4853; font: 12px Consolas, monospace; }
+    #error { margin: 0 30px 20px; padding: 12px 14px; border-left: 3px solid #c13b2a; background: #fff1ef; color: #8c261a; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    footer { display: flex; justify-content: flex-end; gap: 10px; padding: 18px 30px; border-top: 1px solid #e3e7eb; }
+    button { min-width: 104px; height: 38px; padding: 0 14px; border: 1px solid #1868db; border-radius: 6px; color: #fff; background: #1868db; font: 600 13px "Segoe UI", sans-serif; cursor: pointer; }
+    button.secondary { border-color: #c5ccd3; color: #27313b; background: #fff; }
+    button:disabled { border-color: #d7dce1; color: #8a949e; background: #eef1f4; cursor: default; }
     [hidden] { display: none; }
+    @media (max-width: 680px) {
+      main { width: calc(100vw - 24px); }
+      header { align-items: flex-start; flex-direction: column; }
+      .requirement { grid-template-columns: minmax(0, 1fr) 104px; padding: 14px 0; }
+      .requirement .status { grid-column: 1; }
+      .requirement button { grid-column: 2; grid-row: 1 / span 2; }
+      footer { flex-wrap: wrap; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>DeepSeek Harness</h1>
-    <div id="phase">正在准备…</div>
-    <div id="detail">首次启动需要从 npm 安装官方 dsh，可能需要几分钟。</div>
-    <div class="bar" id="progress"></div>
-    <div class="actions" id="actions" hidden>
+    <header>
+      <div>
+        <h1>DeepSeek Harness</h1>
+        <p id="summary">正在检测运行环境…</p>
+      </div>
+      <button id="install-all" disabled>一键安装</button>
+    </header>
+    <section class="requirements" id="requirements" aria-live="polite">
+      <div class="placeholder">正在检测 Node.js、npm 和 dsh…</div>
+    </section>
+    <section class="progress-panel" id="progress-panel" hidden>
+      <div class="progress-heading"><span id="phase">准备安装</span><span id="progress-value">0%</span></div>
+      <progress id="progress" max="100" value="0"></progress>
+      <pre id="detail"></pre>
+    </section>
+    <div id="error" role="alert" hidden></div>
+    <footer>
       <button class="secondary" id="logs">打开日志</button>
-      <button id="retry">重试</button>
+      <button class="secondary" id="recheck">重新检测</button>
+      <button id="retry" hidden>重试启动</button>
       <button class="secondary" id="cancel">退出</button>
-    </div>
+    </footer>
   </main>
   <script>
+    const requirements = document.querySelector('#requirements')
+    const summary = document.querySelector('#summary')
+    const installAll = document.querySelector('#install-all')
+    const progressPanel = document.querySelector('#progress-panel')
+    const progress = document.querySelector('#progress')
+    const progressValue = document.querySelector('#progress-value')
     const phase = document.querySelector('#phase')
     const detail = document.querySelector('#detail')
-    const actions = document.querySelector('#actions')
-    const progress = document.querySelector('#progress')
-    const setStatus = ({ phase: nextPhase, message, error }) => {
-      phase.textContent = error ? '启动失败' : (nextPhase || '正在准备…')
-      if (message) detail.textContent = message
-      if (error) { detail.textContent = error; actions.hidden = false; progress.hidden = true }
+    const errorBox = document.querySelector('#error')
+    const retry = document.querySelector('#retry')
+    let environment
+    let busy = false
+    let logLines = []
+
+    const updateButtons = () => {
+      const missing = environment?.requirements.filter(item => !item.installed) || []
+      const runtimeDamaged = missing.some(item => !item.installable)
+      installAll.disabled = busy || missing.length === 0 || runtimeDamaged
+      document.querySelectorAll('[data-install]').forEach(button => {
+        const item = environment?.requirements.find(candidate => candidate.id === button.dataset.install)
+        button.disabled = busy || !item?.installable || item.installed
+      })
     }
+
+    const setBusy = value => {
+      busy = value
+      document.querySelector('#recheck').disabled = value
+      updateButtons()
+    }
+
+    const renderEnvironment = nextEnvironment => {
+      environment = nextEnvironment
+      requirements.replaceChildren()
+      for (const item of nextEnvironment.requirements) {
+        const row = document.createElement('div')
+        row.className = 'requirement'
+        const identity = document.createElement('div')
+        const name = document.createElement('p')
+        name.className = 'requirement-name'
+        name.textContent = item.name
+        const itemDetail = document.createElement('p')
+        itemDetail.className = 'requirement-detail'
+        itemDetail.textContent = item.detail
+        identity.append(name, itemDetail)
+        const status = document.createElement('div')
+        status.className = 'status ' + (item.installed ? 'ready' : 'missing')
+        status.textContent = item.installed ? ('已安装 ' + (item.version || '')) : '未安装'
+        const action = document.createElement('button')
+        action.dataset.install = item.id
+        action.textContent = item.installed ? '已安装' : (item.installable ? '安装' : '需重装桌面端')
+        action.className = item.installed ? 'secondary' : ''
+        action.onclick = () => installItem(item.id)
+        row.append(identity, status, action)
+        requirements.append(row)
+      }
+      const missing = nextEnvironment.requirements.filter(item => !item.installed)
+      const runtimeDamaged = missing.some(item => !item.installable)
+      summary.textContent = nextEnvironment.ready
+        ? '环境检测通过，正在启动 dsh…'
+        : (runtimeDamaged ? '内置运行时不完整，需要重新安装桌面端' : '请选择安装缺失项')
+      updateButtons()
+    }
+
+    const setStatus = status => {
+      progressPanel.hidden = false
+      if (status.reset) logLines = []
+      if (status.phase) phase.textContent = status.phase
+      if (Number.isFinite(status.progress)) {
+        progress.value = Math.max(0, Math.min(100, status.progress))
+        progressValue.textContent = progress.value + '%'
+      }
+      if (status.message) {
+        if (status.append) logLines.push(status.message)
+        else logLines.push(status.message)
+        logLines = logLines.slice(-80)
+        detail.textContent = logLines.join('\n')
+        detail.scrollTop = detail.scrollHeight
+      }
+      if (status.error) {
+        errorBox.textContent = status.error
+        errorBox.hidden = false
+        retry.hidden = false
+        setBusy(false)
+      }
+    }
+
+    const installItem = async id => {
+      errorBox.hidden = true
+      retry.hidden = true
+      progressPanel.hidden = false
+      logLines = []
+      setBusy(true)
+      try {
+        const result = await window.dshDesktop.installEnvironment(id)
+        if (result?.environment) renderEnvironment(result.environment)
+        if (!result?.started) setBusy(false)
+      } catch (error) {
+        setStatus({ error: error.message || String(error) })
+      }
+    }
+
     window.dshDesktop.onStartupStatus(setStatus)
-    document.querySelector('#retry').onclick = async () => { actions.hidden = true; progress.hidden = false; await window.dshDesktop.retry() }
+    window.dshDesktop.onEnvironmentStatus(renderEnvironment)
+    installAll.onclick = () => installItem('all')
+    document.querySelector('#recheck').onclick = async () => renderEnvironment(await window.dshDesktop.checkEnvironment())
+    retry.onclick = async () => {
+      errorBox.hidden = true
+      retry.hidden = true
+      setBusy(true)
+      const started = await window.dshDesktop.retry()
+      if (!started) setBusy(false)
+    }
     document.querySelector('#cancel').onclick = () => window.dshDesktop.cancel()
     document.querySelector('#logs').onclick = () => window.dshDesktop.openLogs()
   </script>
@@ -197,7 +344,7 @@ function spawnDsh(state, port) {
 
 async function startDsh() {
   startupCancelled = false
-  sendStartupStatus({ phase: '检查环境', message: '正在检查内置 Node.js 和 dsh…' })
+  sendStartupStatus({ phase: '启动 dsh', progress: 100, message: '环境检测通过，正在启动 dsh…' })
   if (!process.env.DSH_HOME && existsSync(join(app.getPath('home'), '.dsh'))) {
     sendStartupStatus({ phase: '配置提示', message: '当前使用默认 .dsh 配置目录；系统 dsh 与本 GUI 可能共享配置和会话。需要完全隔离时请设置独立 DSH_HOME。' })
   }
@@ -209,7 +356,10 @@ async function startDsh() {
       && state !== stateBeforeActivation,
   )
   try {
-    const installedState = await runtimeManager.ensureInstalled({ onStatus: sendStartupStatus })
+    const installedState = runtimeManager.recoverState(state)
+    if (!runtimeManager.activeVersionIsUsable(installedState)) {
+      throw new Error('dsh 尚未安装，请先完成环境安装')
+    }
     sendStartupStatus({ phase: '启动 Web UI', message: `正在启动 dsh ${installedState.activeVersion}…` })
     const portSelection = await choosePort()
     dshPort = portSelection.port
@@ -297,9 +447,9 @@ async function restartDsh() {
     await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(startupPage())}`)
     stopDsh()
     await new Promise(resolve => setTimeout(resolve, 300))
-    const state = await startDsh()
-    await mainWindow.loadURL(`http://${HOST}:${dshPort}`)
-    return state
+    const environment = await inspectEnvironment()
+    if (!environment.ready) return null
+    return launchDshAndLoad()
   })()
   try {
     await startupInProgress
@@ -435,22 +585,74 @@ function configureMenu() {
   ]))
 }
 
+function scheduleUpdateChecks() {
+  if (!app.isPackaged) return
+  void checkDshUpdate({ silentNoUpdate: true, force: false })
+  void autoUpdater.checkForUpdates().catch(() => {})
+}
+
+async function launchDshAndLoad() {
+  const state = await startDsh()
+  await mainWindow.loadURL(`http://${HOST}:${dshPort}`)
+  scheduleUpdateChecks()
+  return state
+}
+
+async function installEnvironment(target) {
+  if (!['all', 'dsh'].includes(target)) {
+    throw new Error(`不支持安装环境项：${target}`)
+  }
+  if (startupInProgress) {
+    return { started: false, environment: await inspectEnvironment() }
+  }
+
+  startupInProgress = (async () => {
+    let environment = await inspectEnvironment()
+    const damagedRuntime = environment.requirements.find(item => !item.installed && !item.installable)
+    if (damagedRuntime) {
+      throw new Error(`${damagedRuntime.name} 文件缺失，请重新运行桌面端安装包进行修复`)
+    }
+    const dsh = environment.requirements.find(item => item.id === 'dsh')
+    if (!dsh?.installed) {
+      sendStartupStatus({ phase: '准备安装', progress: 5, reset: true, message: '正在准备 dsh 安装目录…' })
+      await runtimeManager.ensureInstalled({ onStatus: sendStartupStatus })
+    }
+    environment = await inspectEnvironment()
+    if (!environment.ready) throw new Error('环境安装完成，但重新检测未通过')
+    await launchDshAndLoad()
+    return { started: true, environment }
+  })()
+
+  try {
+    return await startupInProgress
+  } catch (error) {
+    writeLauncherLog(error)
+    const environment = await inspectEnvironment()
+    sendStartupStatus({ error: error.message })
+    return { started: false, environment, error: error.message }
+  } finally {
+    startupInProgress = undefined
+  }
+}
+
 async function boot() {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   configureMenu()
   configureGuiUpdater()
   createWindow()
   await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(startupPage())}`)
-  startupInProgress = startDsh()
+  const environment = await inspectEnvironment()
+  if (!environment.ready) {
+    if (process.env.DSH_DESKTOP_TEST_AUTO_INSTALL === '1') {
+      setTimeout(() => void installEnvironment('all'), 5000)
+    }
+    return
+  }
+  startupInProgress = launchDshAndLoad()
   try {
     await startupInProgress
   } finally {
     startupInProgress = undefined
-  }
-  await mainWindow.loadURL(`http://${HOST}:${dshPort}`)
-  if (app.isPackaged) {
-    void checkDshUpdate({ silentNoUpdate: true, force: false })
-    void autoUpdater.checkForUpdates().catch(() => {})
   }
 }
 
@@ -466,10 +668,11 @@ function stopDsh() {
 
 ipcMain.handle('startup-retry', async () => {
   if (startupInProgress) return false
-  startupInProgress = startDsh()
+  const environment = await inspectEnvironment()
+  if (!environment.ready) return false
+  startupInProgress = launchDshAndLoad()
   try {
     await startupInProgress
-    await mainWindow.loadURL(`http://${HOST}:${dshPort}`)
     return true
   } catch (error) {
     writeLauncherLog(error)
@@ -479,6 +682,8 @@ ipcMain.handle('startup-retry', async () => {
     startupInProgress = undefined
   }
 })
+ipcMain.handle('environment-check', () => inspectEnvironment())
+ipcMain.handle('environment-install', (_event, target) => installEnvironment(target))
 ipcMain.handle('startup-cancel', () => {
   startupCancelled = true
   runtimeManager.cancelActiveProcess()

@@ -299,10 +299,70 @@ class DshRuntimeManager {
     return Boolean(state.activeVersion && existsSync(this.dshEntry(state.activeVersion)))
   }
 
+  async inspectEnvironment() {
+    this.ensureDirectories()
+    const tools = this.runtimeTools()
+    const probe = async (command, args) => {
+      try {
+        const result = await runProcess(command, args, {
+          cwd: this.rootDirectory,
+          env: this.npmEnvironment(),
+        })
+        if (result.code !== 0) return { installed: false, version: null }
+        const version = result.output.match(/v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/)?.[0] ?? null
+        return { installed: Boolean(version), version }
+      } catch {
+        return { installed: false, version: null }
+      }
+    }
+
+    const node = await probe(tools.node, ['--version'])
+    const npmInvocation = this.npmInvocation()
+    const npm = node.installed
+      ? await probe(npmInvocation.command, [...npmInvocation.prefix, '--version'])
+      : { installed: false, version: null }
+    const state = this.readState()
+    const recoveredVersion = this.activeVersionIsUsable(state)
+      ? state.activeVersion
+      : this.installedVersions()[0] ?? null
+    const requirements = [
+      {
+        id: 'node',
+        name: 'Node.js',
+        detail: '桌面端内置运行时',
+        installed: node.installed,
+        version: node.version,
+        installable: false,
+      },
+      {
+        id: 'npm',
+        name: 'npm',
+        detail: '桌面端内置包管理器',
+        installed: npm.installed,
+        version: npm.version,
+        installable: false,
+      },
+      {
+        id: 'dsh',
+        name: 'DeepSeek Harness',
+        detail: '官方 dsh 命令行与 Web UI',
+        installed: Boolean(recoveredVersion),
+        version: recoveredVersion,
+        installable: true,
+      },
+    ]
+    return {
+      ready: requirements.every(requirement => requirement.installed),
+      requirements,
+    }
+  }
+
   npmInvocation() {
     const tools = this.runtimeTools()
     if (tools.npmCli) return { command: tools.node, prefix: [tools.npmCli] }
-    if (process.platform === 'win32') return { command: 'npm.cmd', prefix: [] }
+    if (process.platform === 'win32') {
+      return { command: process.env.ComSpec || 'cmd.exe', prefix: ['/d', '/s', '/c', 'npm.cmd'] }
+    }
     return { command: 'npm', prefix: [] }
   }
 
@@ -343,7 +403,7 @@ class DshRuntimeManager {
     this.ensureDirectories()
     const invocation = this.npmInvocation()
     const logPath = this.getLogPath('dsh-install.log')
-    onStatus?.({ phase: 'checking', message: '正在查询 dsh 最新版本…' })
+    onStatus?.({ phase: '查询版本', progress: 20, message: '正在查询 dsh 最新版本…' })
     const result = await runProcess(
       invocation.command,
       [...invocation.prefix, 'view', PACKAGE_NAME, 'dist-tags.latest', '--json', '--cache', this.cacheDirectory],
@@ -352,7 +412,7 @@ class DshRuntimeManager {
         env: this.npmEnvironment(),
         logFile: logPath,
         onChild: child => { this.activeChild = child },
-        onLine: line => onStatus?.({ phase: 'checking', message: line }),
+        onLine: line => onStatus?.({ phase: '查询版本', progress: 20, message: line, append: true }),
       },
     )
     if (result.code !== 0) throw new Error(`查询 dsh 版本失败，退出码 ${result.code}`)
@@ -365,7 +425,7 @@ class DshRuntimeManager {
     rmSync(stagingDirectory, { recursive: true, force: true })
     const invocation = this.npmInvocation()
     const logPath = this.getLogPath('dsh-install.log')
-    onStatus?.({ phase: 'installing', message: `正在安装 dsh ${version}…` })
+    onStatus?.({ phase: '下载安装', progress: 45, message: `正在安装 dsh ${version}…` })
     const result = await runProcess(
       invocation.command,
       [
@@ -383,13 +443,14 @@ class DshRuntimeManager {
         env: this.npmEnvironment(),
         logFile: logPath,
         onChild: child => { this.activeChild = child },
-        onLine: line => onStatus?.({ phase: 'installing', message: line }),
+        onLine: line => onStatus?.({ phase: '下载安装', progress: 45, message: line, append: true }),
       },
     )
     if (result.code !== 0) {
       rmSync(stagingDirectory, { recursive: true, force: true })
       throw new Error(`安装 dsh ${version} 失败，退出码 ${result.code}`)
     }
+    onStatus?.({ phase: '验证安装', progress: 90, message: `正在验证 dsh ${version}…` })
     const installedEntry = join(stagingDirectory, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
     if (!existsSync(installedEntry)) {
       rmSync(stagingDirectory, { recursive: true, force: true })
@@ -398,6 +459,7 @@ class DshRuntimeManager {
     const targetDirectory = join(this.versionsDirectory, version)
     if (existsSync(targetDirectory)) rmSync(targetDirectory, { recursive: true, force: true })
     renameSync(stagingDirectory, targetDirectory)
+    onStatus?.({ phase: '安装完成', progress: 100, message: `dsh ${version} 已安装` })
     return targetDirectory
   }
 
