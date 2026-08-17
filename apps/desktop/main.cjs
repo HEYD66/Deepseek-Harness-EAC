@@ -201,7 +201,7 @@ function startupPage() {
         if (status.append) logLines.push(status.message)
         else logLines.push(status.message)
         logLines = logLines.slice(-80)
-        detail.textContent = logLines.join('\n')
+        detail.textContent = logLines.join('\\n')
         detail.scrollTop = detail.scrollHeight
       }
       if (status.error) {
@@ -240,6 +240,9 @@ function startupPage() {
     }
     document.querySelector('#cancel').onclick = () => window.dshDesktop.cancel()
     document.querySelector('#logs').onclick = () => window.dshDesktop.openLogs()
+    void window.dshDesktop.checkEnvironment()
+      .then(renderEnvironment)
+      .catch(error => setStatus({ error: error.message || String(error) }))
   </script>
 </body>
 </html>`
