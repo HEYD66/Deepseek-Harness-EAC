@@ -4,6 +4,7 @@ set "outputRoot=C:\TestOutput"
 if not exist "%outputRoot%" mkdir "%outputRoot%"
 if exist "%outputRoot%\sandbox-logon.txt" del /q "%outputRoot%\sandbox-logon.txt"
 if exist "%outputRoot%\sandbox-result.json" del /q "%outputRoot%\sandbox-result.json"
+if exist "%outputRoot%\dsh-install.log" del /q "%outputRoot%\dsh-install.log"
 > "%outputRoot%\sandbox-logon.txt" echo logon-command-start
 where powershell.exe >> "%outputRoot%\sandbox-logon.txt" 2>&1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\SandboxScript\SandboxSmokeTest.ps1" >> "%outputRoot%\sandbox-logon.txt" 2>&1

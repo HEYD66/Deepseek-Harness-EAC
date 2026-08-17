@@ -10,6 +10,7 @@ $dshHomeExistedBefore = Test-Path -LiteralPath $dshHome
 $resultPath = Join-Path $outputRoot 'sandbox-result.json'
 $events = New-Object System.Collections.Generic.List[object]
 $appProcess = $null
+$dataRoot = $null
 
 function Add-Event {
   param(
@@ -49,6 +50,15 @@ function Stop-TestApp {
   } catch {
     Add-Event 'stop-app-warning' $_.Exception.Message
   }
+}
+
+function Export-Diagnostics {
+  if ([string]::IsNullOrWhiteSpace($dataRoot)) { return }
+  $installLog = Join-Path $dataRoot 'logs\dsh-install.log'
+  if (-not (Test-Path -LiteralPath $installLog)) { return }
+  $exportedLog = Join-Path $outputRoot 'dsh-install.log'
+  Copy-Item -LiteralPath $installLog -Destination $exportedLog -Force
+  Add-Event 'diagnostic-log' $exportedLog
 }
 
 try {
@@ -113,6 +123,13 @@ try {
         # dsh can spend several minutes installing npm dependencies on first run.
       }
     }
+    $installLog = Join-Path $dataRoot 'logs\dsh-install.log'
+    if (Test-Path -LiteralPath $installLog) {
+      $installOutput = Get-Content -LiteralPath $installLog -Raw -ErrorAction SilentlyContinue
+      if ($installOutput -match '(?im)^npm (?:error|ERR!)') {
+        throw 'dsh npm installation failed; see dsh-install.log'
+      }
+    }
     if ($null -eq $web) { Start-Sleep -Seconds 1 }
   }
   if ($null -eq $web) { throw 'dsh Web UI was not detected within 15 minutes' }
@@ -144,6 +161,7 @@ try {
   exit 0
 } catch {
   Stop-TestApp
+  Export-Diagnostics
   Add-Event 'error' $_.Exception.Message
   Save-Result 'failed' $_.Exception.Message
   Write-Error $_
