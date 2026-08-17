@@ -12,7 +12,7 @@ const {
   writeFileSync,
 } = require('node:fs')
 const { spawn } = require('node:child_process')
-const { join, dirname, resolve } = require('node:path')
+const { delimiter, join, dirname, resolve } = require('node:path')
 
 const PACKAGE_NAME = '@deepseek-ai/dsh'
 const VERSION_DIRECTORY_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
@@ -307,8 +307,15 @@ class DshRuntimeManager {
   }
 
   npmEnvironment() {
+    const tools = this.runtimeTools()
+    const runtimeNodeDirectory = dirname(tools.node)
+    const inheritedPath = process.env.PATH || process.env.Path || ''
+    const pathEntries = runtimeNodeDirectory === '.'
+      ? [inheritedPath]
+      : [runtimeNodeDirectory, inheritedPath]
     return {
       ...process.env,
+      PATH: pathEntries.filter(Boolean).join(delimiter),
       npm_config_cache: this.cacheDirectory,
       npm_config_audit: 'false',
       npm_config_fund: 'false',
