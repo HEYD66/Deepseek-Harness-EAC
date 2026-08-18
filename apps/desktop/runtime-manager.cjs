@@ -145,6 +145,8 @@ function createNpmProgressTracker({ cacheDirectory, onStatus }) {
   let progress = 25
   let currentPhase = '解析依赖'
   let currentProgressMeta = '正在读取官方包信息'
+  const startedAt = Date.now()
+  let lastActivityAt = startedAt
 
   const emit = (line, nextProgress, phase, progressMeta) => {
     progress = Math.max(progress, Math.min(90, Math.round(nextProgress)))
@@ -153,7 +155,8 @@ function createNpmProgressTracker({ cacheDirectory, onStatus }) {
     onStatus?.({ phase: currentPhase, progress, progressMeta: currentProgressMeta, message: line, append: true })
   }
 
-  return line => {
+  const trackLine = line => {
+    lastActivityAt = Date.now()
     const request = line.match(/^npm http (?:(?:fetch GET 200)|cache) (https:\/\/\S+)/)
     if (request) {
       const url = request[1]
@@ -189,6 +192,14 @@ function createNpmProgressTracker({ cacheDirectory, onStatus }) {
     }
     emit(line, progress, currentPhase, currentProgressMeta)
   }
+
+  trackLine.heartbeat = () => {
+    const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000)
+    const idleSeconds = Math.floor((Date.now() - lastActivityAt) / 1000)
+    const activity = idleSeconds >= 3 ? `npm 正在处理依赖树，已等待 ${idleSeconds} 秒` : `安装已运行 ${elapsedSeconds} 秒`
+    onStatus?.({ phase: currentPhase, progress, progressMeta: `${currentProgressMeta} · ${activity}` })
+  }
+  return trackLine
 }
 
 class DshRuntimeManager {
@@ -502,26 +513,33 @@ class DshRuntimeManager {
     const logPath = this.getLogPath('dsh-install.log')
     onStatus?.({ phase: '解析依赖', progress: 25, progressMeta: '正在读取官方包信息', message: `正在安装 dsh ${version}…` })
     const trackProgress = createNpmProgressTracker({ cacheDirectory: this.cacheDirectory, onStatus })
-    const result = await runProcess(
-      invocation.command,
-      [
-        ...invocation.prefix,
-        'install',
-        '--prefix', stagingDirectory,
-        '--omit=dev',
-        '--no-audit',
-        '--no-fund',
-        '--cache', this.cacheDirectory,
-        `${PACKAGE_NAME}@${version}`,
-      ],
-      {
-        cwd: this.rootDirectory,
-        env: this.npmEnvironment(),
-        logFile: logPath,
-        onChild: child => { this.activeChild = child },
-        onLine: trackProgress,
-      },
-    )
+    const heartbeat = setInterval(() => trackProgress.heartbeat(), 1000)
+    let result
+    try {
+      result = await runProcess(
+        invocation.command,
+        [
+          ...invocation.prefix,
+          'install',
+          '--prefix', stagingDirectory,
+          '--omit=dev',
+          '--no-audit',
+          '--no-fund',
+          '--prefer-offline',
+          '--cache', this.cacheDirectory,
+          `${PACKAGE_NAME}@${version}`,
+        ],
+        {
+          cwd: this.rootDirectory,
+          env: this.npmEnvironment(),
+          logFile: logPath,
+          onChild: child => { this.activeChild = child },
+          onLine: trackProgress,
+        },
+      )
+    } finally {
+      clearInterval(heartbeat)
+    }
     if (result.code !== 0) {
       rmSync(stagingDirectory, { recursive: true, force: true })
       throw new Error(`安装 dsh ${version} 失败，退出码 ${result.code}`)

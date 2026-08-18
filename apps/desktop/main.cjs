@@ -28,6 +28,7 @@ let startupInProgress
 let startupCancelled = false
 let dshUpdateInProgress = false
 const runtimeManager = new DshRuntimeManager({ app })
+let dshUpdateStatus = { phase: 'idle', current: null, latest: null, updateAvailable: false }
 
 function sendStartupStatus(status) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -39,6 +40,14 @@ function sendEnvironmentStatus(environment) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('environment-status', environment)
   }
+}
+
+function publishDshUpdateStatus(status) {
+  dshUpdateStatus = { ...dshUpdateStatus, ...status }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('dsh-update-status', dshUpdateStatus)
+  }
+  return dshUpdateStatus
 }
 
 async function inspectEnvironment() {
@@ -84,7 +93,7 @@ function startupPage() {
     .progress-heading { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 10px; font-size: 13px; font-weight: 650; }
     progress { display: block; width: 100%; height: 8px; accent-color: #1868db; }
     #progress-meta { min-height: 18px; margin-top: 8px; color: #66717d; font-size: 12px; }
-    #detail { min-height: 72px; max-height: 170px; overflow: auto; margin: 14px 0 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d9dfe5; border-radius: 6px; background: #fff; color: #3d4853; font: 12px Consolas, monospace; }
+    #progress-meta { font-variant-numeric: tabular-nums; }
     #error { margin: 0 30px 20px; padding: 12px 14px; border-left: 3px solid #c13b2a; background: #fff1ef; color: #8c261a; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     footer { display: flex; justify-content: flex-end; gap: 10px; padding: 18px 30px; border-top: 1px solid #e3e7eb; }
     button { min-width: 104px; height: 38px; padding: 0 14px; border: 1px solid #1868db; border-radius: 6px; color: #fff; background: #1868db; font: 600 13px "Segoe UI", sans-serif; cursor: pointer; }
@@ -117,7 +126,6 @@ function startupPage() {
       <div class="progress-heading"><span id="phase">准备安装</span><span id="progress-value">0%</span></div>
       <progress id="progress" max="100" value="0"></progress>
       <div id="progress-meta"></div>
-      <pre id="detail"></pre>
     </section>
     <div id="error" role="alert" hidden></div>
     <footer>
@@ -136,12 +144,10 @@ function startupPage() {
     const progressValue = document.querySelector('#progress-value')
     const progressMeta = document.querySelector('#progress-meta')
     const phase = document.querySelector('#phase')
-    const detail = document.querySelector('#detail')
     const errorBox = document.querySelector('#error')
     const retry = document.querySelector('#retry')
     let environment
     let busy = false
-    let logLines = []
 
     const updateButtons = () => {
       const missing = environment?.requirements.filter(item => !item.installed) || []
@@ -195,7 +201,6 @@ function startupPage() {
     const setStatus = status => {
       progressPanel.hidden = false
       if (status.reset) {
-        logLines = []
         progressMeta.textContent = ''
       }
       if (status.phase) phase.textContent = status.phase
@@ -204,13 +209,6 @@ function startupPage() {
         progressValue.textContent = progress.value + '%'
       }
       if (status.progressMeta !== undefined) progressMeta.textContent = status.progressMeta
-      if (status.message) {
-        if (status.append) logLines.push(status.message)
-        else logLines.push(status.message)
-        logLines = logLines.slice(-80)
-        detail.textContent = logLines.join('\\n')
-        detail.scrollTop = detail.scrollHeight
-      }
       if (status.error) {
         errorBox.textContent = status.error
         errorBox.hidden = false
@@ -223,7 +221,6 @@ function startupPage() {
       errorBox.hidden = true
       retry.hidden = true
       progressPanel.hidden = false
-      logLines = []
       setBusy(true)
       try {
         const result = await window.dshDesktop.installEnvironment(id)
@@ -403,6 +400,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 700,
     show: false,
+    autoHideMenuBar: true,
     backgroundColor: '#111827',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
@@ -411,6 +409,7 @@ function createWindow() {
       sandbox: true,
     },
   })
+  mainWindow.setMenuBarVisibility(false)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedDshUrl(url)) return { action: 'allow' }
     void openExternalUrl(url)
@@ -497,13 +496,25 @@ async function rollbackDsh() {
 }
 
 async function checkDshUpdate({ silentNoUpdate = false, force = true } = {}) {
-  if (dshUpdateInProgress) return
+  if (dshUpdateInProgress) return dshUpdateStatus
   dshUpdateInProgress = true
   try {
+    const state = runtimeManager.readState()
+    if (!runtimeManager.activeVersionIsUsable(state)) {
+      return publishDshUpdateStatus({ phase: 'unavailable', current: null, latest: null, updateAvailable: false })
+    }
+    publishDshUpdateStatus({ phase: 'checking', current: state.activeVersion, latest: null, updateAvailable: false, message: '正在查询官方 npm 版本信息' })
     const result = await runtimeManager.checkForUpdate({ onStatus: sendStartupStatus, force })
+    publishDshUpdateStatus({
+      phase: result.updateAvailable ? 'available' : 'current',
+      current: result.state.activeVersion,
+      latest: result.latest || result.state.activeVersion,
+      updateAvailable: result.updateAvailable,
+      message: result.updateAvailable ? `发现 dsh 新版本 ${result.latest}` : `当前 dsh 已是最新版本 ${result.state.activeVersion}`,
+    })
     if (!result.updateAvailable) {
       if (!silentNoUpdate) await dialog.showMessageBox(mainWindow, { type: 'info', message: `当前 dsh 已是最新版本 ${result.state.activeVersion}` })
-      return
+      return dshUpdateStatus
     }
     const choice = await dialog.showMessageBox(mainWindow, {
       type: 'info',
@@ -513,8 +524,10 @@ async function checkDshUpdate({ silentNoUpdate = false, force = true } = {}) {
       message: `发现 dsh 新版本 ${result.latest}`,
       detail: `当前版本：${result.state.activeVersion}\n下载完成后可以重启切换，失败时会保留当前版本。`,
     })
-    if (choice.response !== 0) return
+    if (choice.response !== 0) return dshUpdateStatus
+    publishDshUpdateStatus({ phase: 'checking', message: `正在下载 dsh ${result.latest}` })
     await runtimeManager.downloadUpdate(result.latest, { onStatus: sendStartupStatus })
+    publishDshUpdateStatus({ phase: 'ready', latest: result.latest, updateAvailable: true, message: '下载完成，重启后生效' })
     const restart = await dialog.showMessageBox(mainWindow, {
       type: 'info',
       buttons: ['立即重启', '稍后'],
@@ -524,9 +537,12 @@ async function checkDshUpdate({ silentNoUpdate = false, force = true } = {}) {
       detail: '重启后将切换到新版本。',
     })
     if (restart.response === 0) restartApplication()
+    return dshUpdateStatus
   } catch (error) {
     writeLauncherLog(error)
+    publishDshUpdateStatus({ phase: 'error', message: error.message })
     if (!silentNoUpdate) await dialog.showErrorBox('检查 dsh 更新失败', error.stack || error.message)
+    return dshUpdateStatus
   } finally {
     dshUpdateInProgress = false
   }
@@ -579,25 +595,26 @@ function configureGuiUpdater() {
 }
 
 function configureMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {
-      label: 'DeepSeek Harness',
-      submenu: [
-        { label: '检查 dsh 更新', click: () => void checkDshUpdate() },
-        { label: '回退上一版本 dsh', click: () => void rollbackDsh() },
-        { label: '重启 dsh', click: () => void restartDsh() },
-        { label: '检查桌面端更新', click: () => void autoUpdater.checkForUpdates().catch(error => { writeLauncherLog(error); void dialog.showErrorBox('检查桌面端更新失败', error.message) }) },
-        { type: 'separator' },
-        { label: '打开日志目录', click: () => void shell.openPath(runtimeManager.logDirectory) },
-        { role: 'quit' },
-      ],
-    },
-  ]))
+  Menu.setApplicationMenu(null)
+}
+
+function showDesktopActionsMenu(event) {
+  const window = BrowserWindow.fromWebContents(event.sender)
+  if (!window) return
+  Menu.buildFromTemplate([
+    { label: '检查 dsh 更新', click: () => void checkDshUpdate() },
+    { label: '回退上一版本 dsh', click: () => void rollbackDsh() },
+    { label: '重启 dsh', click: () => void restartDsh() },
+    { label: '检查桌面端更新', click: () => void autoUpdater.checkForUpdates().catch(error => { writeLauncherLog(error); void dialog.showErrorBox('检查桌面端更新失败', error.message) }) },
+    { type: 'separator' },
+    { label: '打开日志目录', click: () => void shell.openPath(runtimeManager.logDirectory) },
+    { label: '退出', click: () => app.quit() },
+  ]).popup({ window })
 }
 
 function scheduleUpdateChecks() {
   if (!app.isPackaged) return
-  void checkDshUpdate({ silentNoUpdate: true, force: false })
+  void checkDshUpdate({ silentNoUpdate: true, force: true })
   void autoUpdater.checkForUpdates().catch(() => {})
 }
 
@@ -694,6 +711,14 @@ ipcMain.handle('startup-retry', async () => {
 })
 ipcMain.handle('environment-check', () => inspectEnvironment())
 ipcMain.handle('environment-install', (_event, target) => installEnvironment(target))
+ipcMain.handle('dsh-update-status', () => dshUpdateStatus)
+ipcMain.handle('dsh-update-check', () => checkDshUpdate({ force: true }))
+ipcMain.handle('desktop-refresh', event => {
+  const window = BrowserWindow.fromWebContents(event.sender)
+  if (window && !window.isDestroyed()) void window.webContents.reloadIgnoringCache()
+  return true
+})
+ipcMain.handle('desktop-actions-menu', showDesktopActionsMenu)
 ipcMain.handle('startup-cancel', () => {
   startupCancelled = true
   runtimeManager.cancelActiveProcess()
