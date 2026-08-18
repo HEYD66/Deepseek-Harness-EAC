@@ -6,6 +6,11 @@ let updateStatus = { phase: 'idle', current: null, latest: null }
 
 function updateLabel(status) {
   if (status.phase === 'checking') return '正在检查 dsh'
+  if (status.phase === 'downloading') {
+    const progress = Number.isFinite(status.progress) ? ` ${Math.round(status.progress)}%` : ''
+    const phase = status.activityPhase ? ` · ${status.activityPhase}` : ''
+    return `下载 dsh ${status.latest}${progress}${phase}`
+  }
   if (status.phase === 'available') return `dsh ${status.latest} 可更新`
   if (status.phase === 'ready') return `dsh ${status.latest} 待重启`
   if (status.phase === 'current') return `dsh ${status.current} 已最新`
@@ -19,7 +24,7 @@ function renderUpdateStatus(status) {
   const button = document.querySelector(`#${TOOLBAR_ID} [data-action="update"]`)
   if (!button) return
   button.textContent = updateLabel(updateStatus)
-  button.disabled = updateStatus.phase === 'checking' || updateStatus.phase === 'unavailable'
+  button.disabled = ['checking', 'downloading', 'unavailable'].includes(updateStatus.phase)
   button.dataset.state = updateStatus.phase
   button.title = updateStatus.message || '检查 dsh 更新'
 }
@@ -60,6 +65,7 @@ function installToolbar() {
     #${TOOLBAR_ID} button:disabled { color: #8a949e; cursor: default; }
     #${TOOLBAR_ID} button.icon { width: 32px; padding: 0; font-size: 19px; font-weight: 400; }
     #${TOOLBAR_ID} button[data-state="available"] { border-color: #e1a85b; background: #fff8ec; color: #9b5200; }
+    #${TOOLBAR_ID} button[data-state="downloading"] { border-color: #76a5d5; background: #eef6ff; color: #155b9b; }
     #${TOOLBAR_ID} button[data-state="error"] { color: #a12f23; }
   `
 
@@ -88,7 +94,7 @@ ipcRenderer.on('dsh-update-status', (_event, status) => renderUpdateStatus(statu
 window.addEventListener('DOMContentLoaded', installToolbar, { once: true })
 
 contextBridge.exposeInMainWorld('dshDesktop', {
-  version: '0.3.1',
+  version: '0.3.2',
   onStartupStatus(callback) {
     const listener = (_event, status) => callback(status)
     ipcRenderer.on('startup-status', listener)

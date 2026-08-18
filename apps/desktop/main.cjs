@@ -367,6 +367,10 @@ async function startDsh() {
     if (!runtimeManager.activeVersionIsUsable(installedState)) {
       throw new Error('dsh 尚未安装，请先完成环境安装')
     }
+    if (activatedPending) {
+      sendStartupStatus({ phase: '切换版本', progress: 100, message: `已切换到 dsh ${installedState.activeVersion}` })
+      await inspectEnvironment()
+    }
     sendStartupStatus({ phase: '启动 Web UI', message: `正在启动 dsh ${installedState.activeVersion}…` })
     const portSelection = await choosePort()
     dshPort = portSelection.port
@@ -525,9 +529,30 @@ async function checkDshUpdate({ silentNoUpdate = false, force = true } = {}) {
       detail: `当前版本：${result.state.activeVersion}\n下载完成后可以重启切换，失败时会保留当前版本。`,
     })
     if (choice.response !== 0) return dshUpdateStatus
-    publishDshUpdateStatus({ phase: 'checking', message: `正在下载 dsh ${result.latest}` })
-    await runtimeManager.downloadUpdate(result.latest, { onStatus: sendStartupStatus })
-    publishDshUpdateStatus({ phase: 'ready', latest: result.latest, updateAvailable: true, message: '下载完成，重启后生效' })
+    publishDshUpdateStatus({
+      phase: 'downloading',
+      current: result.state.activeVersion,
+      latest: result.latest,
+      progress: 0,
+      updateAvailable: true,
+      message: `正在准备下载 dsh ${result.latest}`,
+    })
+    mainWindow?.setProgressBar(0)
+    const reportDownloadStatus = status => {
+      sendStartupStatus(status)
+      const progress = Number.isFinite(status.progress) ? Math.max(0, Math.min(100, status.progress)) : null
+      publishDshUpdateStatus({
+        phase: 'downloading',
+        progress,
+        activityPhase: status.phase,
+        message: status.progressMeta || status.message || `正在下载 dsh ${result.latest}`,
+      })
+      if (progress !== null && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setProgressBar(progress / 100)
+      }
+    }
+    await runtimeManager.downloadUpdate(result.latest, { onStatus: reportDownloadStatus })
+    publishDshUpdateStatus({ phase: 'ready', latest: result.latest, progress: 100, updateAvailable: true, message: '下载完成，重启后生效' })
     const restart = await dialog.showMessageBox(mainWindow, {
       type: 'info',
       buttons: ['立即重启', '稍后'],
@@ -544,6 +569,7 @@ async function checkDshUpdate({ silentNoUpdate = false, force = true } = {}) {
     if (!silentNoUpdate) await dialog.showErrorBox('检查 dsh 更新失败', error.stack || error.message)
     return dshUpdateStatus
   } finally {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1)
     dshUpdateInProgress = false
   }
 }

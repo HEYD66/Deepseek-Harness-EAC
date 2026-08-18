@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "author": "DeepSeek Harness",
   "description": "Windows desktop installer and updater for DeepSeek Harness",
