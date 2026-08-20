@@ -61,7 +61,7 @@ jobs:
             "$hash  $($_.Name)" | Set-Content -LiteralPath (Join-Path $release "$($_.Name).sha256") -Encoding ascii
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: deepseek-harness-desktop-${{ env.DESKTOP_RELEASE_TAG }}
           path: |
